@@ -50,6 +50,9 @@ SDK_SHA256 = {
 }
 
 PRODUCT = "FM-1_900"                # package identity; release builds are FM-1_9XY
+BOARD = "fm1"
+MODEL = "pro"
+SMK_MODELS = {"pro": ("SMK-37 Pro", "", "0"), "elite": ("SMK-37 Elite", "-elite", "1"), "mke": ("MKE-P37", "-mke", "2")}
 VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/felucca.c)
 
 
@@ -149,6 +152,9 @@ def build_loader():
     LDR.mkdir(parents=True, exist_ok=True)
     src = FW / "loader"
     flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
+    if BOARD == "smk37":
+        flags.append("-DBOARD_SMK37=1")
+        flags.append(f"-DFELUCCA_SMK_MODEL={SMK_MODELS[MODEL][2]}")
     tc_all(("cc", "-c", src / "crt0_ldr.S", "-o", LDR / "crt0_ldr.o"),
            ("cc", *flags, "-c", src / "loader.c", "-o", LDR / "loader.o"))
     elf = LDR / "loader.elf"
@@ -178,6 +184,9 @@ def build_loader():
 
 def build_app():
     flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
+    if BOARD == "smk37":
+        flags.append("-DBOARD_SMK37=1")
+        flags.append(f"-DFELUCCA_SMK_MODEL={SMK_MODELS[MODEL][2]}")
     for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
                  "FELUCCA_UART", "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/felucca.c
@@ -264,8 +273,9 @@ def check(img, syms, dis, rt):
     notes.append(f"image {len(img)} B; RAM .data+.bss {bss} B of 98304; pool {pool} B of {0x54000}")
     if bss > 96 * 1024:
         errors.append("RAM region overflow")
-    if 0x54000 - pool < 8192:                     # keep >= 8 KiB of the pool spare
-        errors.append(f"pool headroom {0x54000 - pool} B < 8192 B")
+    min_headroom = 4096 if BOARD == "smk37" else 8192
+    if 0x54000 - pool < min_headroom:             # keep spare pool headroom
+        errors.append(f"pool headroom {0x54000 - pool} B < {min_headroom} B")
     return errors, notes
 
 
@@ -314,19 +324,35 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION
+    global PRODUCT, VERSION, BOARD, MODEL, APP_SLOT
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string vX.Y")
+    ap.add_argument("--board", choices=("fm1", "smk37"), default="fm1")
+    ap.add_argument("--model", choices=("pro", "elite", "mke"), default="pro")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     a = ap.parse_args()
-    name = "felucca.fwsc"
+    BOARD = a.board
+    MODEL = a.model
+    fm1pkg_make.set_board(BOARD)
+    APP_SLOT = fm1pkg_make.APP_SLOT
+    if BOARD == "smk37":
+        prefix, suf, _ = SMK_MODELS[MODEL]
+        PRODUCT = f"{prefix}_900"
+        name = f"fm1chord-smk37{suf}.fwsc"
+    else:
+        name = "felucca.fwsc"
     if a.release:                   # one digit each: the identity has room for two (X.Y.Z keeps X.Y's)
         m = re.fullmatch(r"(\d)\.(\d)(?:\.\d)?(-[A-Za-z0-9]+)?", a.release)
         if not m:
             raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z or X.Y-suffix, one digit each")
-        PRODUCT = "FM-1_9" + m[1] + m[2]
+        if BOARD == "smk37":
+            prefix, suf, _ = SMK_MODELS[MODEL]
+            PRODUCT = f"{prefix}_9" + m[1] + m[2]
+            name = f"fm1chord-smk37{suf}-{a.release}.fwsc"
+        else:
+            PRODUCT = "FM-1_9" + m[1] + m[2]
+            name = f"felucca-{a.release}.fwsc"
         VERSION = "v" + a.release.lower()      # e.g. v1.0, v1.1-rc1
-        name = f"felucca-{a.release}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:

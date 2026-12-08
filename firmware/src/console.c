@@ -250,8 +250,8 @@ static void con_fle(const char *p)
 {
     int ok;
     uint32_t a = con_num(&p, &ok);
-    if (!ok || a < 0x93000u || a >= 0x100000u || a % 4096u) {
-        con_puts("usage: fle OFFSET   (a 4 KiB sector, 0x93000..0xFF000)\r\n");
+    if (!ok || a % 4096u || !FL_STORE_OK(a, 4096u)) {
+        con_puts("usage: fle OFFSET   (a 4 KiB store sector)\r\n");
         return;
     }
     con_puts(!flash_ok || st_erase(a) ? "erase failed\r\n" : "erased\r\n");
@@ -271,8 +271,8 @@ static void con_flw(const char *p)
         b[n++] = (uint8_t)(con_xdig(p[0]) << 4 | con_xdig(p[1]));
         p += 2;
     }
-    if (!ok || !n || a < 0x93000u || a + n > 0x100000u) {
-        con_puts("usage: flw OFFSET HEXBYTES   (<= 64 bytes, 0x93000..0xFFFFF, erased first)\r\n");
+    if (!ok || !n || !FL_STORE_OK(a, n)) {
+        con_puts("usage: flw OFFSET HEXBYTES   (<= 64 bytes in store, erased first)\r\n");
         return;
     }
     con_puts(!flash_ok || st_prog(a, b, n) ? "write failed\r\n" : "written\r\n");
@@ -365,6 +365,9 @@ static void con_dbg(void)
  * bits of the 595 shift it spans), encoder transitions */
 static void con_inp(void)
 {
+#if BOARD_SMK37
+    con_puts("smk37 input\r\n");
+#else
     static uint32_t t_last;
     uint32_t now = fm1_ticks(), win = now - t_last, i, k;
     uint32_t win_us = win / FM1_TICKS_PER_US;
@@ -421,6 +424,7 @@ static void con_inp(void)
         memset((void *)&fm1_in_stat.gap_max, 0, sizeof fm1_in_stat - sizeof fm1_in_stat.last);
         fm1__unlock(k2);
     }
+#endif
 }
 
 static void con_crash(void)

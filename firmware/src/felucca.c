@@ -51,6 +51,7 @@
 #if BOARD_SMK37
 #include "smk_input.h"
 #include "smk_compat.h"
+#include "smk_uart_tx.h"
 #else
 #include "fm1_input.h"
 #endif
@@ -77,6 +78,9 @@
 #include "fx.c"
 
 /* ------------------------------------------------- MIDI, sequencer --- */
+#if BOARD_SMK37
+#include "smk_midi_out.h"
+#endif
 #include "usb.c"
 #if FELUCCA_UART
 #include "midi_uart.c"
